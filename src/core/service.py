@@ -327,37 +327,37 @@ class CopilotService(EventHandlerMixin, SessionMixin):
         try:
             if not self._is_running:
                 await self.start()
-            models = await self.client.list_models()
+            raw_models = await self._fetch_raw_models()
             results = []
-            for m in models:
-                mid = str(m.id) if hasattr(m, 'id') else str(m)
+            for m in raw_models:
+                mid = str(m.get("id", "")).strip()
+                if not mid:
+                    continue
+
                 mult = "1x"
-                if hasattr(m, 'billing') and hasattr(m.billing, 'multiplier'):
-                    multiplier_val = m.billing.multiplier
-                    if isinstance(multiplier_val, (int, float)):
-                        if multiplier_val == int(multiplier_val):
-                            mult = f"{int(multiplier_val)}x"
-                        else:
-                            mult = f"{multiplier_val}x"
+                billing = m.get("billing") or {}
+                multiplier_val = billing.get("multiplier")
+                if isinstance(multiplier_val, (int, float)):
+                    if multiplier_val == int(multiplier_val):
+                        mult = f"{int(multiplier_val)}x"
                     else:
                         mult = f"{multiplier_val}x"
+                elif multiplier_val is not None:
+                    mult = f"{multiplier_val}x"
 
-                # Cache context window limit from SDK capabilities
-                if hasattr(m, 'capabilities') and hasattr(m.capabilities, 'limits'):
-                    ctx_tokens = getattr(m.capabilities.limits, 'max_context_window_tokens', None)
-                    if ctx_tokens:
-                        self._context_limits_cache[mid] = int(ctx_tokens)
+                # Cache context window limit from capabilities
+                limits = (m.get("capabilities") or {}).get("limits") or {}
+                ctx_tokens = limits.get("max_context_window_tokens")
+                if ctx_tokens:
+                    self._context_limits_cache[mid] = int(ctx_tokens)
 
-                supports_reasoning = bool(
-                    hasattr(m, 'supported_reasoning_efforts') and m.supported_reasoning_efforts
-                )
-                supported_efforts = getattr(m, 'supported_reasoning_efforts', []) or []
-                default_effort = getattr(m, 'default_reasoning_effort', None)
+                supported_efforts = m.get("supportedReasoningEfforts") or []
+                default_effort = m.get("defaultReasoningEffort")
 
                 results.append({
                     "id": mid,
                     "multiplier": mult,
-                    "supports_reasoning": supports_reasoning,
+                    "supports_reasoning": bool(supported_efforts),
                     "supported_efforts": supported_efforts,
                     "default_effort": default_effort,
                 })
@@ -367,6 +367,40 @@ class CopilotService(EventHandlerMixin, SessionMixin):
         except Exception as e:
             logger.error(f"Failed to fetch models: {e}")
             return []
+
+    async def _fetch_raw_models(self) -> List[Dict[str, Any]]:
+        """Fetch models as raw dicts.
+
+        The pinned SDK's ``list_models()`` raises when a model's billing payload
+        omits the ``multiplier`` field (newer Copilot APIs use ``token_prices``
+        instead), which empties the entire list. Reading the raw RPC response
+        keeps model selection working regardless of billing schema changes.
+        """
+        inner = getattr(self.client, "_client", None)
+        if inner is not None and hasattr(inner, "request"):
+            response = await inner.request("models.list", {})
+            return list(response.get("models", []) or [])
+
+        # Fallback to the SDK objects if the raw transport is unavailable.
+        models = await self.client.list_models()
+        raw: List[Dict[str, Any]] = []
+        for m in models:
+            raw.append({
+                "id": getattr(m, "id", None),
+                "billing": {"multiplier": getattr(getattr(m, "billing", None), "multiplier", None)},
+                "capabilities": {
+                    "limits": {
+                        "max_context_window_tokens": getattr(
+                            getattr(getattr(m, "capabilities", None), "limits", None),
+                            "max_context_window_tokens",
+                            None,
+                        )
+                    }
+                },
+                "supportedReasoningEfforts": getattr(m, "supported_reasoning_efforts", None),
+                "defaultReasoningEffort": getattr(m, "default_reasoning_effort", None),
+            })
+        return raw
 
     def get_model_context_limit(self, model_name: str) -> int:
         """Return context window size for a model from cached SDK data."""
@@ -564,6 +598,55 @@ class CopilotService(EventHandlerMixin, SessionMixin):
 
     # ── Chat ──────────────────────────────────────────────────────────
 
+    @staticmethod
+    def _is_dead_connection_error(exc: BaseException) -> bool:
+        """True if exc indicates the Copilot subprocess pipe/connection died."""
+        stack = [exc]
+        while stack:
+            err = stack.pop()
+            if isinstance(err, (BrokenPipeError, ConnectionResetError, ConnectionError)):
+                return True
+            if isinstance(err, OSError) and err.errno == 32:  # EPIPE
+                return True
+            if "broken pipe" in str(err).lower():
+                return True
+            nested = getattr(err, "exceptions", None)
+            if nested:
+                stack.extend(nested)
+            if err.__cause__:
+                stack.append(err.__cause__)
+        return False
+
+    async def _recover_connection(self):
+        """Restart the dead Copilot subprocess and resume the active session.
+
+        Runs while the caller holds _chat_lock. Falls back to a fresh session
+        if the previous SDK session cannot be resumed.
+        """
+        sdk_session_id = getattr(self.session, "session_id", None)
+        logger.warning(f"♻️ Recovering Copilot connection (session={sdk_session_id})...")
+
+        try:
+            await self.client.force_stop()
+        except Exception as e:
+            logger.warning(f"Force stop during recovery failed: {e}")
+        self._is_running = False
+        self.session = None
+
+        self.client = self._build_client(ctx.root_path)
+        await self._ensure_client_running()
+
+        if sdk_session_id:
+            try:
+                await self._attach_session_unlocked(sdk_session_id)
+                logger.info(f"✅ Resumed session {sdk_session_id} after recovery.")
+                return
+            except Exception as e:
+                logger.warning(f"Could not resume session {sdk_session_id}: {e}")
+
+        await self._create_session()
+        logger.info("✅ Created fresh session after recovery.")
+
     async def chat(
         self,
         user_message: str,
@@ -594,11 +677,22 @@ class CopilotService(EventHandlerMixin, SessionMixin):
             self.completion_callback = completion_callback
 
             try:
-                await self.session.send_and_wait(
-                    user_message,
-                    attachments=attachments or None,
-                    timeout=INTERACTION_TIMEOUT,
-                )
+                try:
+                    await self.session.send_and_wait(
+                        user_message,
+                        attachments=attachments or None,
+                        timeout=INTERACTION_TIMEOUT,
+                    )
+                except BaseException as e:
+                    if self._cancelled or not self._is_dead_connection_error(e):
+                        raise
+                    logger.warning(f"🔌 Copilot connection lost ({e}); attempting recovery + retry...")
+                    await self._recover_connection()
+                    await self.session.send_and_wait(
+                        user_message,
+                        attachments=attachments or None,
+                        timeout=INTERACTION_TIMEOUT,
+                    )
                 # abort() causes send_and_wait to return normally once session.idle fires
                 if self._cancelled:
                     raise asyncio.CancelledError("Request cancelled by user")

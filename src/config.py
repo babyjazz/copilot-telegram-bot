@@ -50,7 +50,11 @@ else:
 # ── Shared Constants ──────────────────────────────────────────────────────────
 
 DEFAULT_MODEL = "gpt-4.1"          # model used when user hasn't chosen one
-INTERACTION_TIMEOUT = 300          # seconds — timeout for user interactions (permission, input)
+# seconds — timeout for user interactions (input). Set INTERACTION_TIMEOUT=0 (default)
+# to wait indefinitely until the user replies.
+_raw_interaction_timeout = os.getenv("INTERACTION_TIMEOUT", "0").strip()
+_interaction_timeout_val = float(_raw_interaction_timeout) if _raw_interaction_timeout else 0.0
+INTERACTION_TIMEOUT: float | None = _interaction_timeout_val if _interaction_timeout_val > 0 else None
 MAX_TRACKED_FILES = 200            # max files tracked in SessionContext before pruning
 TRACKED_FILES_PRUNE_SIZE = 100     # keep last N files when pruning
 FILE_CONTENT_LIMIT = 100_000       # max characters when reading file content

@@ -54,17 +54,35 @@ class TestCleanupPendingInteractions:
         loop = asyncio.get_running_loop()
         future = loop.create_future()
 
-        PENDING_INTERACTIONS["expired-1"] = {
-            "future": future,
-            "timestamp": time.time() - INTERACTION_TTL - 10,
-            "chat_id": 99999,
-        }
+        with patch("src.handlers.messages.INTERACTION_TTL", 300):
+            PENDING_INTERACTIONS["expired-1"] = {
+                "future": future,
+                "timestamp": time.time() - 300 - 10,
+                "chat_id": 99999,
+            }
 
-        cleanup_pending_interactions()
+            cleanup_pending_interactions()
 
         assert "expired-1" not in PENDING_INTERACTIONS
         # The expired future should have had a TimeoutError set on it
         assert future.done()
+
+    async def test_cleanup_unlimited_keeps_pending(self):
+        """With INTERACTION_TTL=None, old pending interactions are never expired."""
+        loop = asyncio.get_running_loop()
+        future = loop.create_future()
+
+        with patch("src.handlers.messages.INTERACTION_TTL", None):
+            PENDING_INTERACTIONS["unlimited-1"] = {
+                "future": future,
+                "timestamp": time.time() - 10_000,
+                "chat_id": 99999,
+            }
+
+            cleanup_pending_interactions()
+
+        assert "unlimited-1" in PENDING_INTERACTIONS
+        assert not future.done()
 
     async def test_cleanup_keeps_active(self):
         """A fresh, not-done future should remain in the dict."""
