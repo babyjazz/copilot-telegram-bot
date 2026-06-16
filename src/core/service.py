@@ -108,7 +108,10 @@ class CopilotService(EventHandlerMixin, SessionMixin):
 
         Restarts the client process so the SDK picks up the new CWD.
         """
-        p = Path(path).expanduser().resolve()
+        p = Path(path).expanduser()
+        if not p.is_absolute():
+            p = Path(ctx.root_path) / p
+        p = p.resolve()
         if not p.exists():
             raise FileNotFoundError(f"Path does not exist: {path}")
 

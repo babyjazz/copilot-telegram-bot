@@ -230,6 +230,21 @@ async def cwd_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     cwd = service.get_working_directory()
     await update.message.reply_text(f"📂 Current working directory:\n{cwd}")
 
+async def cd_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not await security_check(update): return
+    if not await check_project_selected(update): return
+    if not context.args:
+        await update.message.reply_text(
+            f"📂 Current: {service.get_working_directory()}\nUsage: /cd <path>")
+        return
+    path = " ".join(context.args)
+    try:
+        new_cwd = await service.set_working_directory(path)
+        service.project_name = Path(new_cwd).name
+        await update.message.reply_text(f"📂 Changed working directory to:\n{new_cwd}")
+    except FileNotFoundError as e:
+        await update.message.reply_text(f"⚠️ {e}")
+
 async def ls_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not await security_check(update): return
     if not await check_project_selected(update): return

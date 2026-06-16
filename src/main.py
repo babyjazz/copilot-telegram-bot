@@ -14,7 +14,7 @@ from src.config import TELEGRAM_BOT_TOKEN, ALLOWED_USER_ID
 from src.core.service import service
 from src.handlers.commands import (
     start_command, help_command, edit_command, clear_command, 
-    usage_command, plan_command, autopilot_command, cwd_command, ls_command, 
+    usage_command, plan_command, autopilot_command, cwd_command, cd_command, ls_command, 
     context_command,
     model_command, skills_command, share_command, cancel_command,
     session_command, resume_command, attach_command, agent_command,
@@ -56,6 +56,7 @@ async def setup_bot_commands(application):
         BotCommand("attach", "Attach to a Copilot session"),
         BotCommand("ls", "Project file tree"),
         BotCommand("cwd", "Show current directory"),
+        BotCommand("cd", "Change working directory"),
         BotCommand("ping", "Health check"),
         BotCommand("allowall", "Toggle auto-approve permissions"),
         BotCommand("instructions", "View/set custom instructions"),
@@ -143,6 +144,7 @@ def main():
     app.add_handler(CommandHandler("autopilot", autopilot_command))
     app.add_handler(CommandHandler("agent", agent_command))
     app.add_handler(CommandHandler("cwd", cwd_command))
+    app.add_handler(CommandHandler("cd", cd_command))
     app.add_handler(CommandHandler("ls", ls_command))
     app.add_handler(CommandHandler("context", context_command))
     app.add_handler(CommandHandler("model", model_command))
