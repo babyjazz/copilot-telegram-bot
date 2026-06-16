@@ -18,6 +18,7 @@ from src.handlers.commands import (
     context_command,
     model_command, skills_command, share_command, cancel_command,
     session_command, resume_command, attach_command, agent_command,
+    mcp_command, plugin_command,
     ping_command, allowall_command, instructions_command, init_command,
     build_main_menu
 )
@@ -43,6 +44,8 @@ async def setup_bot_commands(application):
         BotCommand("agent", "View and select custom agents"),
         BotCommand("model", "Switch AI Model"),
         BotCommand("skills", "List & inspect available skills"),
+        BotCommand("mcp", "List configured MCP servers"),
+        BotCommand("plugin", "List installed plugins"),
         BotCommand("clear", "Reset conversation memory"),
         BotCommand("cancel", "Cancel in-progress request"),
         BotCommand("share", "Export session to Markdown"),
@@ -144,6 +147,8 @@ def main():
     app.add_handler(CommandHandler("context", context_command))
     app.add_handler(CommandHandler("model", model_command))
     app.add_handler(CommandHandler("skills", skills_command))
+    app.add_handler(CommandHandler("mcp", mcp_command))
+    app.add_handler(CommandHandler("plugin", plugin_command))
     app.add_handler(CommandHandler("share", share_command))
     app.add_handler(CommandHandler("cancel", cancel_command))
     app.add_handler(CommandHandler("session", session_command))
