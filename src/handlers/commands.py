@@ -374,6 +374,54 @@ async def skills_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "Usage: /skills [list|info <name>|reload]"
         )
 
+_MCP_STATUS_ICON = {
+    "connected": "🟢",
+    "failed": "🔴",
+    "needs-auth": "🔑",
+    "pending": "🟡",
+    "disabled": "⚪",
+    "not_configured": "⚙️",
+}
+
+async def mcp_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """List configured MCP servers."""
+    if not await security_check(update): return
+    if not await check_project_selected(update): return
+    msg = await update.message.reply_text("🔄 Fetching MCP servers...")
+    servers = await service.list_mcp_servers()
+    if not servers:
+        await msg.edit_text("🔌 No MCP servers configured.")
+        return
+    lines = [f"🔌 MCP Servers ({len(servers)})", "━━━━━━━━━━━━━━━"]
+    for s in servers:
+        icon = _MCP_STATUS_ICON.get(s["status"], "•")
+        line = f"{icon} {s['name']} — {s['status']}"
+        if s.get("source"):
+            line += f" ({s['source']})"
+        lines.append(line)
+        if s.get("error"):
+            lines.append(f"    ⚠️ {s['error']}")
+    await msg.edit_text("\n".join(lines))
+
+async def plugin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """List installed plugins."""
+    if not await security_check(update): return
+    if not await check_project_selected(update): return
+    msg = await update.message.reply_text("🔄 Fetching plugins...")
+    plugins = await service.list_plugins()
+    if not plugins:
+        await msg.edit_text("🧩 No plugins installed.")
+        return
+    lines = [f"🧩 Plugins ({len(plugins)})", "━━━━━━━━━━━━━━━"]
+    for p in plugins:
+        icon = "✅" if p.get("enabled") else "❌"
+        line = f"{icon} {p['name']}"
+        if p.get("version"):
+            line += f" v{p['version']}"
+        line += f" — {p['marketplace']}"
+        lines.append(line)
+    await msg.edit_text("\n".join(lines))
+
 async def share_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not await security_check(update): return
     if not await check_project_selected(update): return

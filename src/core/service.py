@@ -310,6 +310,44 @@ class CopilotService(EventHandlerMixin, SessionMixin):
             logger.error(f"Failed to list skills: {e}")
             return []
 
+    async def list_mcp_servers(self) -> List[Dict[str, Any]]:
+        """Fetch configured MCP servers from the SDK session."""
+        if not self.session:
+            return []
+        try:
+            result = await self.session.rpc.mcp.list()
+            return [
+                {
+                    "name": s.name,
+                    "status": getattr(s.status, "value", s.status),
+                    "error": s.error,
+                    "source": getattr(s.source, "value", s.source),
+                }
+                for s in result.servers
+            ]
+        except Exception as e:
+            logger.error(f"Failed to list MCP servers: {e}")
+            return []
+
+    async def list_plugins(self) -> List[Dict[str, Any]]:
+        """Fetch installed plugins from the SDK session."""
+        if not self.session:
+            return []
+        try:
+            result = await self.session.rpc.plugins.list()
+            return [
+                {
+                    "name": p.name,
+                    "enabled": p.enabled,
+                    "marketplace": p.marketplace,
+                    "version": p.version,
+                }
+                for p in result.plugins
+            ]
+        except Exception as e:
+            logger.error(f"Failed to list plugins: {e}")
+            return []
+
     async def reload_skills(self) -> bool:
         """Reload skills from disk. Returns True on success."""
         if not self.session:
