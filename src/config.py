@@ -4,8 +4,9 @@ import logging
 from pathlib import Path
 from dotenv import load_dotenv
 
-# Load environment variables
+# Load environment variables: cwd .env first, then user config dir
 load_dotenv(override=True)
+load_dotenv(Path.home() / ".config" / "copilot-telegram-bot" / ".env", override=False)
 
 # Logging Setup
 logging.basicConfig(
