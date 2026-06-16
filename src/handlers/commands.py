@@ -804,6 +804,7 @@ _GIT_USAGE = (
     "🔧 Git commands:\n"
     "/git status\n"
     "/git diff\n"
+    "/git log [n] — recent commits (default 10)\n"
     "/git branch — current branch\n"
     "/git stage <file>\n"
     "/git stage-all\n"
@@ -837,6 +838,9 @@ async def git_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ok, out = await git.git_status()
     elif sub == "diff":
         ok, out = await git.git_diff()
+    elif sub == "log":
+        count = int(rest_str) if rest_str.isdigit() else 10
+        ok, out = await git.git_log(count)
     elif sub == "branch":
         ok, out = await git.current_branch()
     elif sub == "stage-all":

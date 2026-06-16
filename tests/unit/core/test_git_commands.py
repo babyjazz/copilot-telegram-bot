@@ -43,6 +43,9 @@ async def test_stage_commit_branch_flow(git_repo):
     ok, _ = await git.checkout_branch("main")
     assert ok
 
+    ok, out = await git.git_log()
+    assert ok and "first" in out
+
 
 @pytest.mark.asyncio
 async def test_failure_surfaces_output(git_repo):
