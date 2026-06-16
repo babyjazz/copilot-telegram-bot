@@ -20,6 +20,7 @@ from src.handlers.commands import (
     session_command, resume_command, attach_command, agent_command,
     mcp_command, plugin_command,
     ping_command, allowall_command, instructions_command, init_command,
+    git_command,
     build_main_menu
 )
 from src.handlers.messages import chat_handler
@@ -61,6 +62,7 @@ async def setup_bot_commands(application):
         BotCommand("allowall", "Toggle auto-approve permissions"),
         BotCommand("instructions", "View/set custom instructions"),
         BotCommand("init", "Generate custom instructions for project"),
+        BotCommand("git", "Run git operations"),
     ]
     try:
         # Set bot commands
@@ -160,6 +162,7 @@ def main():
     app.add_handler(CommandHandler("allowall", allowall_command))
     app.add_handler(CommandHandler("instructions", instructions_command))
     app.add_handler(CommandHandler("init", init_command))
+    app.add_handler(CommandHandler("git", git_command))
     
     # Callbacks (non-project, e.g. perm:, input:, model:, reasoning:)
     app.add_handler(CallbackQueryHandler(button_handler))

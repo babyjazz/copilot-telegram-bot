@@ -86,3 +86,77 @@ async def get_diff_shortstat(cwd: str = None) -> str:
     except Exception as e:
         logger.debug(f"get_diff_shortstat failed: {e}")
         return ""
+
+
+# ── /git command passthrough helpers ──────────────────────────────────
+# Plain shell-outs for the /git Telegram command. No AI involved.
+# Each returns (ok, output) where output is git's stdout+stderr.
+
+async def _run_git(*args: str) -> tuple[bool, str]:
+    """Run `git <args>` in the current working dir, return (ok, combined output)."""
+    cwd = str(ctx.root_path)
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "git", *args,
+            cwd=cwd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+        )
+        stdout, _ = await proc.communicate()
+        out = stdout.decode(errors="replace").strip()
+        return proc.returncode == 0, out
+    except Exception as e:
+        logger.debug(f"git {' '.join(args)} failed: {e}")
+        return False, str(e)
+
+
+async def git_status() -> tuple[bool, str]:
+    return await _run_git("status")
+
+
+async def git_diff() -> tuple[bool, str]:
+    return await _run_git("diff")
+
+
+async def current_branch() -> tuple[bool, str]:
+    return await _run_git("rev-parse", "--abbrev-ref", "HEAD")
+
+
+async def stage_file(path: str) -> tuple[bool, str]:
+    return await _run_git("add", "--", path)
+
+
+async def stage_all() -> tuple[bool, str]:
+    return await _run_git("add", "-A")
+
+
+async def stash_staged() -> tuple[bool, str]:
+    return await _run_git("stash", "push", "--staged")
+
+
+async def stash_all() -> tuple[bool, str]:
+    return await _run_git("stash")
+
+
+async def stash_message(message: str) -> tuple[bool, str]:
+    return await _run_git("stash", "push", "-m", message)
+
+
+async def commit(message: str) -> tuple[bool, str]:
+    return await _run_git("commit", "-m", message)
+
+
+async def create_branch(name: str) -> tuple[bool, str]:
+    return await _run_git("checkout", "-b", name)
+
+
+async def checkout_branch(name: str) -> tuple[bool, str]:
+    return await _run_git("checkout", name)
+
+
+async def pull() -> tuple[bool, str]:
+    return await _run_git("pull")
+
+
+async def push() -> tuple[bool, str]:
+    return await _run_git("push")
