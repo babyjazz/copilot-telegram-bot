@@ -118,6 +118,10 @@ async def git_diff() -> tuple[bool, str]:
     return await _run_git("diff")
 
 
+async def git_log(count: int = 10) -> tuple[bool, str]:
+    return await _run_git("log", f"-{count}", "--oneline", "--no-decorate")
+
+
 async def current_branch() -> tuple[bool, str]:
     return await _run_git("rev-parse", "--abbrev-ref", "HEAD")
 
