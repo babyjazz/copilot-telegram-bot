@@ -34,7 +34,7 @@ def cleanup_pending_interactions():
             future = data.get("future")
             timestamp = data.get("timestamp", now)
             # Remove if done/cancelled or expired
-            if future and (future.done() or (now - timestamp) > INTERACTION_TTL):
+            if future and (future.done() or (INTERACTION_TTL is not None and (now - timestamp) > INTERACTION_TTL)):
                 to_remove.append(interaction_id)
                 if not future.done():
                     logger.warning(f"Interaction {interaction_id} expired after {INTERACTION_TTL}s")

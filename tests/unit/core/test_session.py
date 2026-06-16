@@ -442,3 +442,54 @@ class TestAttachSession:
                 raise AssertionError("attach_session should surface resume failures")
 
         assert svc.session is old_session
+
+
+# ── change_model verify + fallback ───────────────────────────────────
+
+class TestChangeModel:
+    async def test_switch_verified_keeps_session(self):
+        svc = FakeService()
+        svc.session.set_model = AsyncMock()
+        svc.session.rpc.model.get_current = AsyncMock(
+            return_value=SimpleNamespace(model_id="claude-sonnet-4")
+        )
+        svc.reset_session = AsyncMock()
+
+        await svc.change_model("claude-sonnet-4")
+
+        svc.session.set_model.assert_awaited_once_with("claude-sonnet-4", reasoning_effort=None)
+        svc.reset_session.assert_not_awaited()
+        assert svc.current_model == "claude-sonnet-4"
+        assert svc.user_selected_model == "claude-sonnet-4"
+
+    async def test_silent_no_op_falls_back_to_reset(self):
+        svc = FakeService()
+        svc.session.set_model = AsyncMock()
+        svc.session.rpc.model.get_current = AsyncMock(
+            return_value=SimpleNamespace(model_id="gpt-4.1")
+        )
+        svc.reset_session = AsyncMock()
+
+        await svc.change_model("claude-sonnet-4")
+
+        svc.session.set_model.assert_awaited_once()
+        svc.reset_session.assert_awaited_once_with("claude-sonnet-4")
+        assert svc.user_selected_model == "claude-sonnet-4"
+
+    async def test_set_model_exception_falls_back_to_reset(self):
+        svc = FakeService()
+        svc.session.set_model = AsyncMock(side_effect=RuntimeError("boom"))
+        svc.reset_session = AsyncMock()
+
+        await svc.change_model("claude-sonnet-4")
+
+        svc.reset_session.assert_awaited_once_with("claude-sonnet-4")
+
+    async def test_no_session_uses_reset(self):
+        svc = FakeService()
+        svc.session = None
+        svc.reset_session = AsyncMock()
+
+        await svc.change_model("claude-sonnet-4")
+
+        svc.reset_session.assert_awaited_once_with("claude-sonnet-4")

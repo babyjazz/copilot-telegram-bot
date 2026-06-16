@@ -318,34 +318,54 @@ class SessionMixin:
 
         await self._create_session()
 
+    async def _verify_active_model(self, expected: str) -> bool:
+        """Return True if the SDK reports `expected` as the active model.
+
+        Some runtime/SDK combinations accept session.model.switchTo without
+        actually changing the active model (silent no-op). Querying
+        session.model.getCurrent lets us detect that and fall back to a session
+        reset, which reliably pins the model via create_session options.
+        """
+        try:
+            current = await self.session.rpc.model.get_current()
+        except Exception as e:
+            logger.warning(f"Could not verify active model after switch: {e}")
+            return True
+        active = getattr(current, "model_id", None)
+        if active and active != expected:
+            logger.warning(f"Model switch not applied (runtime still on '{active}', wanted '{expected}')")
+            return False
+        return True
+
     async def change_model(self, model: str, reasoning_effort: str = None):
         """Change model and/or reasoning_effort without losing conversation history.
 
         Uses session.set_model(), which supports both model and
-        reasoning_effort while preserving conversation history in-place.
+        reasoning_effort while preserving conversation history in-place. When the
+        runtime silently ignores the switch, falls back to a session reset so the
+        selection always takes effect.
         """
-        reasoning_effort_changed = reasoning_effort != self.current_reasoning_effort
-        model_changed = model != self.current_model
-
         self.current_reasoning_effort = reasoning_effort
-        self.current_model = model
         self.user_selected_model = model
 
         if not self.session:
             await self.reset_session(model)
             return
 
-        if not (model_changed or reasoning_effort_changed):
-            logger.info("change_model called with no actual changes — skipping")
-            return
-
         logger.info(f"🔄 Switching model to {model}, reasoning_effort={reasoning_effort}")
         try:
             await self.session.set_model(model, reasoning_effort=reasoning_effort)
-            logger.info(f"✅ Model switched to {model}, reasoning_effort={reasoning_effort}")
         except Exception as e:
             logger.warning(f"set_model() failed ({e}), falling back to session reset")
             await self.reset_session(model)
+            return
+
+        if not await self._verify_active_model(model):
+            await self.reset_session(model)
+            return
+
+        self.current_model = model
+        logger.info(f"✅ Model switched to {model}, reasoning_effort={reasoning_effort}")
 
     async def populate_session_metadata(self):
         """Fetch session metadata (name, created, modified) by session ID."""
