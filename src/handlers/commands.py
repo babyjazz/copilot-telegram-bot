@@ -798,3 +798,89 @@ async def init_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "and any important patterns. Keep it focused and under 50 lines."
     )
     await chat_handler(update, context, override_text=prompt)
+
+
+_GIT_USAGE = (
+    "🔧 Git commands:\n"
+    "/git status\n"
+    "/git diff\n"
+    "/git branch — current branch\n"
+    "/git stage <file>\n"
+    "/git stage-all\n"
+    "/git stash <message>\n"
+    "/git stash-staged\n"
+    "/git stash-all\n"
+    "/git commit <message>\n"
+    "/git newbranch <name>\n"
+    "/git checkout <branch>\n"
+    "/git pull\n"
+    "/git push"
+)
+
+
+async def git_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Run git directly via subprocess — no AI involved."""
+    if not await security_check(update): return
+    if not await check_project_selected(update): return
+    from src.config import TELEGRAM_MSG_LIMIT
+    from src.core import git
+
+    args = context.args or []
+    if not args:
+        await update.message.reply_text(_GIT_USAGE)
+        return
+
+    sub = args[0].lower()
+    rest_str = " ".join(args[1:]).strip()
+
+    if sub == "status":
+        ok, out = await git.git_status()
+    elif sub == "diff":
+        ok, out = await git.git_diff()
+    elif sub == "branch":
+        ok, out = await git.current_branch()
+    elif sub == "stage-all":
+        ok, out = await git.stage_all()
+    elif sub == "stage":
+        if not rest_str:
+            await update.message.reply_text("Usage: /git stage <file>")
+            return
+        ok, out = await git.stage_file(rest_str)
+    elif sub == "stash-staged":
+        ok, out = await git.stash_staged()
+    elif sub == "stash-all":
+        ok, out = await git.stash_all()
+    elif sub == "stash":
+        if not rest_str:
+            await update.message.reply_text("Usage: /git stash <message>")
+            return
+        ok, out = await git.stash_message(rest_str)
+    elif sub == "commit":
+        if not rest_str:
+            await update.message.reply_text("Usage: /git commit <message>")
+            return
+        ok, out = await git.commit(rest_str)
+    elif sub == "newbranch":
+        if not rest_str:
+            await update.message.reply_text("Usage: /git newbranch <name>")
+            return
+        ok, out = await git.create_branch(rest_str)
+    elif sub == "checkout":
+        if not rest_str:
+            await update.message.reply_text("Usage: /git checkout <branch>")
+            return
+        ok, out = await git.checkout_branch(rest_str)
+    elif sub == "pull":
+        ok, out = await git.pull()
+    elif sub == "push":
+        ok, out = await git.push()
+    else:
+        await update.message.reply_text(_GIT_USAGE)
+        return
+
+    icon = "✅" if ok else "❌"
+    body = out or ("done" if ok else "failed")
+    text = f"{icon} git {sub}\n{body}"
+    if len(text) > TELEGRAM_MSG_LIMIT:
+        text = text[:TELEGRAM_MSG_LIMIT - len("\n… truncated")] + "\n… truncated"
+    await update.message.reply_text(text)
