@@ -111,7 +111,7 @@ async def _run_git(*args: str) -> tuple[bool, str]:
 
 
 async def git_status() -> tuple[bool, str]:
-    return await _run_git("status")
+    return await _run_git("status", "--porcelain=v1", "-b")
 
 
 async def git_diff() -> tuple[bool, str]:
@@ -119,7 +119,7 @@ async def git_diff() -> tuple[bool, str]:
 
 
 async def git_log(count: int = 10) -> tuple[bool, str]:
-    return await _run_git("log", f"-{count}", "--oneline", "--no-decorate")
+    return await _run_git("log", f"-{count}", "--pretty=format:%h%x00%s")
 
 
 async def current_branch() -> tuple[bool, str]:

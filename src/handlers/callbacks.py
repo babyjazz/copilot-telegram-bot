@@ -553,7 +553,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await _handle_reasoning_callback(query, context)
         elif data.startswith("git:"):
             from src.handlers.commands import run_git
-            await query.message.reply_text(await run_git(data.split(":", 1)[1], ""))
+            await query.message.reply_text(await run_git(data.split(":", 1)[1], ""), parse_mode="HTML")
         elif data.startswith("instr:"):
             await _handle_instructions_callback(query, update, context)
         elif data.startswith("sessions_page:"):
