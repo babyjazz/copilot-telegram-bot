@@ -819,20 +819,23 @@ _GIT_USAGE = (
 )
 
 
-async def git_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Run git directly via subprocess — no AI involved."""
-    if not await security_check(update): return
-    if not await check_project_selected(update): return
+# Subcommands with no free-text args — safe to expose as inline buttons.
+_GIT_MENU_SUBS = ["status", "diff", "log", "branch", "stage-all", "stash-staged", "stash-all", "pull", "push"]
+
+
+def _git_menu_markup():
+    from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+    rows = [
+        [InlineKeyboardButton(s, callback_data=f"git:{s}") for s in _GIT_MENU_SUBS[i:i + 2]]
+        for i in range(0, len(_GIT_MENU_SUBS), 2)
+    ]
+    return InlineKeyboardMarkup(rows)
+
+
+async def run_git(sub: str, rest_str: str) -> str:
+    """Run one git subcommand, return formatted message. Shared by command + button paths."""
     from src.config import TELEGRAM_MSG_LIMIT
     from src.core import git
-
-    args = context.args or []
-    if not args:
-        await update.message.reply_text(_GIT_USAGE)
-        return
-
-    sub = args[0].lower()
-    rest_str = " ".join(args[1:]).strip()
 
     if sub == "status":
         ok, out = await git.git_status()
@@ -847,8 +850,7 @@ async def git_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ok, out = await git.stage_all()
     elif sub == "stage":
         if not rest_str:
-            await update.message.reply_text("Usage: /git stage <file>")
-            return
+            return "Usage: /git stage <file>"
         ok, out = await git.stage_file(rest_str)
     elif sub == "stash-staged":
         ok, out = await git.stash_staged()
@@ -856,35 +858,45 @@ async def git_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ok, out = await git.stash_all()
     elif sub == "stash":
         if not rest_str:
-            await update.message.reply_text("Usage: /git stash <message>")
-            return
+            return "Usage: /git stash <message>"
         ok, out = await git.stash_message(rest_str)
     elif sub == "commit":
         if not rest_str:
-            await update.message.reply_text("Usage: /git commit <message>")
-            return
+            return "Usage: /git commit <message>"
         ok, out = await git.commit(rest_str)
     elif sub == "newbranch":
         if not rest_str:
-            await update.message.reply_text("Usage: /git newbranch <name>")
-            return
+            return "Usage: /git newbranch <name>"
         ok, out = await git.create_branch(rest_str)
     elif sub == "checkout":
         if not rest_str:
-            await update.message.reply_text("Usage: /git checkout <branch>")
-            return
+            return "Usage: /git checkout <branch>"
         ok, out = await git.checkout_branch(rest_str)
     elif sub == "pull":
         ok, out = await git.pull()
     elif sub == "push":
         ok, out = await git.push()
     else:
-        await update.message.reply_text(_GIT_USAGE)
-        return
+        return _GIT_USAGE
 
     icon = "✅" if ok else "❌"
     body = out or ("done" if ok else "failed")
     text = f"{icon} git {sub}\n{body}"
     if len(text) > TELEGRAM_MSG_LIMIT:
         text = text[:TELEGRAM_MSG_LIMIT - len("\n… truncated")] + "\n… truncated"
-    await update.message.reply_text(text)
+    return text
+
+
+async def git_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Run git directly via subprocess — no AI involved."""
+    if not await security_check(update): return
+    if not await check_project_selected(update): return
+
+    args = context.args or []
+    if not args:
+        await update.message.reply_text(_GIT_USAGE, reply_markup=_git_menu_markup())
+        return
+
+    sub = args[0].lower()
+    rest_str = " ".join(args[1:]).strip()
+    await update.message.reply_text(await run_git(sub, rest_str))
