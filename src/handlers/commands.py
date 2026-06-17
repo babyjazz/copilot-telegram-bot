@@ -1,5 +1,6 @@
 import io
 import logging
+import html
 import os
 import time
 from pathlib import Path
@@ -832,8 +833,60 @@ def _git_menu_markup():
     return InlineKeyboardMarkup(rows)
 
 
+def _esc(s: str) -> str:
+    return html.escape(s)
+
+
+def _pre(s: str) -> str:
+    return f"<pre>{_esc(s)}</pre>"
+
+
+def _fmt_status(out: str) -> str:
+    lines = out.splitlines()
+    branch = "?"
+    if lines and lines[0].startswith("## "):
+        branch = lines[0][3:].split("...")[0]
+        lines = lines[1:]
+    if not lines:
+        return f"✨ <b>Clean working tree</b> · 🌿 <code>{_esc(branch)}</code>"
+    staged, modified, untracked = [], [], []
+    for ln in lines:
+        if len(ln) < 3:
+            continue
+        x, y, path = ln[0], ln[1], ln[3:]
+        if x == "?" and y == "?":
+            untracked.append(path)
+            continue
+        if x not in (" ", "?"):
+            staged.append(path)
+        if y not in (" ", "?"):
+            modified.append(path)
+
+    def group(emoji, label, items):
+        if not items:
+            return ""
+        body = "\n".join(f" • <code>{_esc(p)}</code>" for p in items)
+        return f"\n{emoji} <b>{label}</b>\n{body}"
+
+    out_str = f"📦 <b>Status</b> · 🌿 <code>{_esc(branch)}</code>"
+    out_str += group("🟢", "Staged", staged)
+    out_str += group("🟡", "Modified", modified)
+    out_str += group("🔴", "Untracked", untracked)
+    return out_str
+
+
+def _fmt_log(out: str) -> str:
+    if not out.strip():
+        return "📜 <b>Recent commits</b> · none"
+    rows = []
+    for ln in out.splitlines():
+        h, _, subject = ln.partition("\x00")
+        rows.append(f"<code>{_esc(h)}</code> · {_esc(subject)}")
+    return f"📜 <b>Recent commits</b> ({len(rows)})\n" + "\n".join(rows)
+
+
 async def run_git(sub: str, rest_str: str) -> str:
-    """Run one git subcommand, return formatted message. Shared by command + button paths."""
+    """Run one git subcommand, return formatted HTML message. Shared by command + button paths."""
     from src.config import TELEGRAM_MSG_LIMIT
     from src.core import git
 
@@ -850,7 +903,7 @@ async def run_git(sub: str, rest_str: str) -> str:
         ok, out = await git.stage_all()
     elif sub == "stage":
         if not rest_str:
-            return "Usage: /git stage <file>"
+            return "Usage: /git stage &lt;file&gt;"
         ok, out = await git.stage_file(rest_str)
     elif sub == "stash-staged":
         ok, out = await git.stash_staged()
@@ -858,19 +911,19 @@ async def run_git(sub: str, rest_str: str) -> str:
         ok, out = await git.stash_all()
     elif sub == "stash":
         if not rest_str:
-            return "Usage: /git stash <message>"
+            return "Usage: /git stash &lt;message&gt;"
         ok, out = await git.stash_message(rest_str)
     elif sub == "commit":
         if not rest_str:
-            return "Usage: /git commit <message>"
+            return "Usage: /git commit &lt;message&gt;"
         ok, out = await git.commit(rest_str)
     elif sub == "newbranch":
         if not rest_str:
-            return "Usage: /git newbranch <name>"
+            return "Usage: /git newbranch &lt;name&gt;"
         ok, out = await git.create_branch(rest_str)
     elif sub == "checkout":
         if not rest_str:
-            return "Usage: /git checkout <branch>"
+            return "Usage: /git checkout &lt;branch&gt;"
         ok, out = await git.checkout_branch(rest_str)
     elif sub == "pull":
         ok, out = await git.pull()
@@ -879,11 +932,43 @@ async def run_git(sub: str, rest_str: str) -> str:
     else:
         return _GIT_USAGE
 
-    icon = "✅" if ok else "❌"
-    body = out or ("done" if ok else "failed")
-    text = f"{icon} git {sub}\n{body}"
+    if not ok:
+        text = f"❌ <b>git {_esc(sub)} failed</b>\n{_pre(out)}" if out else f"❌ <b>git {_esc(sub)} failed</b>"
+    elif sub == "status":
+        text = _fmt_status(out)
+    elif sub == "log":
+        text = _fmt_log(out)
+    elif sub == "branch":
+        text = f"🌿 <b>Current branch:</b> <code>{_esc(out)}</code>"
+    elif sub == "diff":
+        text = f"🔍 <b>Diff</b>\n{_pre(out)}" if out.strip() else "🔍 <b>Diff</b> · no changes"
+    elif sub == "stage":
+        text = f"🟢 <b>Staged</b> <code>{_esc(rest_str)}</code>"
+    elif sub == "stage-all":
+        text = "🟢 <b>Staged all changes</b>"
+    elif sub == "stash":
+        text = f"📥 <b>Stashed</b> · \"{_esc(rest_str)}\""
+    elif sub == "stash-staged":
+        text = "📥 <b>Stashed staged changes</b>"
+    elif sub == "stash-all":
+        text = "📥 <b>Stashed all changes</b>"
+    elif sub == "commit":
+        text = f"✅ <b>Committed</b>\n{_pre(out)}" if out else "✅ <b>Committed</b>"
+    elif sub == "newbranch":
+        text = f"🌱 <b>Created &amp; switched to</b> <code>{_esc(rest_str)}</code>"
+    elif sub == "checkout":
+        text = f"🔀 <b>Switched to</b> <code>{_esc(rest_str)}</code>"
+    elif sub == "pull":
+        text = f"⬇️ <b>Pull</b>\n{_pre(out)}" if out.strip() else "⬇️ <b>Pull</b> · done"
+    elif sub == "push":
+        text = f"⬆️ <b>Push</b>\n{_pre(out)}" if out.strip() else "⬆️ <b>Push</b> · done"
+
     if len(text) > TELEGRAM_MSG_LIMIT:
-        text = text[:TELEGRAM_MSG_LIMIT - len("\n… truncated")] + "\n… truncated"
+        marker = "\n… truncated"
+        if text.endswith("</pre>"):
+            text = text[:TELEGRAM_MSG_LIMIT - len(marker) - len("</pre>")] + marker + "</pre>"
+        else:
+            text = text[:TELEGRAM_MSG_LIMIT - len(marker)] + marker
     return text
 
 
@@ -899,4 +984,4 @@ async def git_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     sub = args[0].lower()
     rest_str = " ".join(args[1:]).strip()
-    await update.message.reply_text(await run_git(sub, rest_str))
+    await update.message.reply_text(await run_git(sub, rest_str), parse_mode="HTML")

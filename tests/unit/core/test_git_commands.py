@@ -63,4 +63,19 @@ async def test_button_path_matches_typed_path(git_repo):
     typed = await run_git("status", "")
     button = await run_git("status", "")  # callback passes "" as rest
     assert typed == button
-    assert typed.startswith("✅ git status")
+
+
+@pytest.mark.asyncio
+async def test_run_git_formats_html(git_repo):
+    # Clean repo -> clean-tree status; HTML markup present, input escaped.
+    clean = await run_git("status", "")
+    assert "Clean working tree" in clean and "<b>" in clean
+
+    (git_repo / "x<y.txt").write_text("hi")  # filename with '<' must be escaped
+    dirty = await run_git("status", "")
+    assert "Untracked" in dirty and "x&lt;y.txt" in dirty and "x<y.txt" not in dirty
+
+    await git.stage_all()
+    await git.commit("init")
+    log = await run_git("log", "")
+    assert "Recent commits" in log and "<code>" in log and "init" in log
